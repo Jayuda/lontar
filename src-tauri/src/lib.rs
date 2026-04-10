@@ -1474,7 +1474,7 @@ fn build_prompt(prompt_type: &str, transcript: &str) -> String {
     if lang == "id" {
         return match prompt_type {
             "summary" => format!(
-                "Kamu adalah asisten rapat profesional. Buat ringkasan rapat yang jelas dan ringkas dari transkrip berikut. Fokus pada keputusan dan hasil rapat. Jawab HANYA dalam Bahasa Indonesia.\n\nTranskrip:\n{transcript}\n\nRingkasan:"
+                "Kamu adalah asisten rapat profesional. Buat output gabungan berisi: (1) Ringkasan rapat yang jelas dan ringkas, dan (2) Poin-poin kunci diskusi/keputusan. Fokus pada keputusan dan hasil rapat. Jawab HANYA dalam Bahasa Indonesia. Gunakan format markdown dengan heading berikut:\n\n## Ringkasan\n...\n\n## Poin Kunci\n- ...\n\nTranskrip:\n{transcript}\n\nHasil:"
             ),
             "action_items" => format!(
                 "Kamu adalah asisten rapat profesional. Ekstrak semua action item dari transkrip rapat berikut. Format sebagai daftar bernomor. Sertakan PIC (penanggung jawab) dan deadline jika disebutkan. Jawab HANYA dalam Bahasa Indonesia.\n\nTranskrip:\n{transcript}\n\nAction Items:"
@@ -1490,7 +1490,7 @@ fn build_prompt(prompt_type: &str, transcript: &str) -> String {
 
     match prompt_type {
         "summary" => format!(
-            "You are a professional meeting assistant. Provide a clear, concise summary of the following meeting transcript. Focus on decisions made and outcomes. Answer ONLY in English.\n\nTranscript:\n{transcript}\n\nSummary:"
+            "You are a professional meeting assistant. Produce a combined output containing: (1) a clear concise meeting summary, and (2) key discussion points/decisions. Focus on decisions and outcomes. Answer ONLY in English. Use markdown with these headings:\n\n## Summary\n...\n\n## Key Points\n- ...\n\nTranscript:\n{transcript}\n\nOutput:"
         ),
         "action_items" => format!(
             "You are a professional meeting assistant. Extract all action items from the following meeting transcript. Format as a numbered list. Include the owner and deadline if mentioned. Answer ONLY in English.\n\nTranscript:\n{transcript}\n\nAction Items:"

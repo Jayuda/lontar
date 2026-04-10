@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { jsPDF } from "jspdf";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount, onDestroy, tick } from "svelte";
@@ -15,23 +16,32 @@
   let audioLevelSmooth = $state(0);
 
   // AI
-  type TabKey = "summary" | "action_items" | "key_points";
+  type TabKey = "summary" | "action_items";
   let activeTab = $state<TabKey>("summary");
   let aiResults = $state<Record<TabKey, string>>({
     summary: "",
     action_items: "",
-    key_points: "",
   });
   let aiProcessing = $state<Record<TabKey, boolean>>({
     summary: false,
     action_items: false,
-    key_points: false,
+  });
+  let transcriptEditMode = $state(false);
+  let transcriptDraft = $state("");
+  let aiEditMode = $state<Record<TabKey, boolean>>({
+    summary: false,
+    action_items: false,
+  });
+  let aiDraft = $state<Record<TabKey, string>>({
+    summary: "",
+    action_items: "",
   });
 
   // Status bar
   let statusMsg = $state("");
   let statusType = $state<"info" | "success" | "error" | "processing">("info");
   let statusTimeout: ReturnType<typeof setTimeout> | null = null;
+  let showExportMenu = $state(false);
 
   // Settings modal
   let showSettings = $state(false);
@@ -171,6 +181,7 @@
 
   type Unlisten = () => void;
   let unlisteners: Unlisten[] = [];
+  let exportMenuEl: HTMLDivElement | undefined = $state();
 
   // -------------------------------------------------------------------------
   // Scroll refs
@@ -251,6 +262,9 @@
         "transcript-chunk",
         async (e) => {
           transcript = e.payload.full;
+          if (transcriptEditMode) {
+            transcriptDraft = e.payload.full;
+          }
           await tick();
           if (transcriptEl) {
             transcriptEl.scrollTop = transcriptEl.scrollHeight;
@@ -269,6 +283,9 @@
             setStatus("Done", "success");
           } else {
             aiResults[promptType] += text;
+            if (aiEditMode[promptType]) {
+              aiDraft[promptType] += text;
+            }
           }
         }
       )
@@ -314,13 +331,24 @@
     );
 
     startWaveformAnimation();
+
+    document.addEventListener("mousedown", handleDocumentMouseDown);
   });
 
   onDestroy(() => {
     unlisteners.forEach((fn) => fn());
     stopRecording();
     cancelAnimationFrame(animFrameId);
+    document.removeEventListener("mousedown", handleDocumentMouseDown);
   });
+
+  function handleDocumentMouseDown(e: MouseEvent) {
+    if (!showExportMenu) return;
+    const target = e.target as Node;
+    if (exportMenuEl && !exportMenuEl.contains(target)) {
+      showExportMenu = false;
+    }
+  }
 
   // -------------------------------------------------------------------------
   // Status helper
@@ -576,6 +604,8 @@
       setStatus("Record and transcribe something first", "error");
       return;
     }
+    aiEditMode[tab] = false;
+    aiDraft[tab] = "";
     aiResults[tab] = "";
     aiProcessing[tab] = true;
     activeTab = tab;
@@ -598,7 +628,6 @@
     }
     await runAI("summary");
     await runAI("action_items");
-    await runAI("key_points");
   }
 
   // -------------------------------------------------------------------------
@@ -608,7 +637,11 @@
   async function clearAll() {
     await invoke("clear_transcript");
     transcript = "";
-    aiResults = { summary: "", action_items: "", key_points: "" };
+    transcriptDraft = "";
+    transcriptEditMode = false;
+    aiResults = { summary: "", action_items: "" };
+    aiDraft = { summary: "", action_items: "" };
+    aiEditMode = { summary: false, action_items: false };
     recordingSeconds = 0;
     setStatus("Cleared", "info");
   }
@@ -683,10 +716,331 @@
     setStatus("Copied to clipboard", "success");
   }
 
+  function startTranscriptEdit() {
+    transcriptDraft = transcript;
+    transcriptEditMode = true;
+  }
+
+  function saveTranscriptEdit() {
+    transcript = transcriptDraft.trim();
+    transcriptEditMode = false;
+    setStatus("Transcript updated", "success");
+  }
+
+  function cancelTranscriptEdit() {
+    transcriptDraft = transcript;
+    transcriptEditMode = false;
+  }
+
+  function startAiEdit(tab: TabKey) {
+    aiDraft[tab] = aiResults[tab];
+    aiEditMode[tab] = true;
+  }
+
+  function saveAiEdit(tab: TabKey) {
+    aiResults[tab] = aiDraft[tab].trim();
+    aiEditMode[tab] = false;
+    setStatus(`${tab.replace("_", " ")} updated`, "success");
+  }
+
+  function cancelAiEdit(tab: TabKey) {
+    aiDraft[tab] = aiResults[tab];
+    aiEditMode[tab] = false;
+  }
+
+  function escapeHtml(input: string): string {
+    return input
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;");
+  }
+
+  function renderInlineMarkdown(input: string): string {
+    let out = escapeHtml(input);
+    out = out.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+    out = out.replace(/\*(.+?)\*/g, "<em>$1</em>");
+    out = out.replace(/`(.+?)`/g, "<code>$1</code>");
+    out = out.replace(
+      /\[(.*?)\]\((https?:\/\/[^\s)]+)\)/g,
+      '<a href="$2" target="_blank" rel="noreferrer">$1</a>'
+    );
+    return out;
+  }
+
+  function markdownToHtml(md: string): string {
+    const blocks = md.replace(/\r\n/g, "\n").split(/\n{2,}/);
+    const html: string[] = [];
+
+    for (const rawBlock of blocks) {
+      const block = rawBlock.trim();
+      if (!block) continue;
+
+      if (block.startsWith("```") && block.endsWith("```")) {
+        const code = block.replace(/^```[a-zA-Z0-9_-]*\n?/, "").replace(/```$/, "");
+        html.push(`<pre><code>${escapeHtml(code.trim())}</code></pre>`);
+        continue;
+      }
+
+      const lines = block.split("\n");
+
+      let paragraph: string[] = [];
+      let listType: "ul" | "ol" | null = null;
+      let listItems: string[] = [];
+
+      const flushParagraph = () => {
+        if (paragraph.length === 0) return;
+        html.push(`<p>${paragraph.map((line) => renderInlineMarkdown(line)).join("<br />")}</p>`);
+        paragraph = [];
+      };
+
+      const flushList = () => {
+        if (!listType || listItems.length === 0) {
+          listType = null;
+          listItems = [];
+          return;
+        }
+        html.push(`<${listType}>${listItems.join("")}</${listType}>`);
+        listType = null;
+        listItems = [];
+      };
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+
+        if (!line) {
+          flushParagraph();
+          flushList();
+          continue;
+        }
+
+        const heading = line.match(/^(#{1,6})\s+(.*)$/);
+        if (heading) {
+          flushParagraph();
+          flushList();
+          const level = heading[1].length;
+          html.push(`<h${level}>${renderInlineMarkdown(heading[2])}</h${level}>`);
+          continue;
+        }
+
+        const ul = line.match(/^[-*]\s+(.*)$/);
+        if (ul) {
+          flushParagraph();
+          if (listType !== "ul") {
+            flushList();
+            listType = "ul";
+          }
+          listItems.push(`<li>${renderInlineMarkdown(ul[1])}</li>`);
+          continue;
+        }
+
+        const ol = line.match(/^\d+\.\s+(.*)$/);
+        if (ol) {
+          flushParagraph();
+          if (listType !== "ol") {
+            flushList();
+            listType = "ol";
+          }
+          listItems.push(`<li>${renderInlineMarkdown(ol[1])}</li>`);
+          continue;
+        }
+
+        flushList();
+        paragraph.push(line);
+      }
+
+      flushParagraph();
+      flushList();
+    }
+
+    return html.join("\n");
+  }
+
+  function hasExportData(): boolean {
+    return Boolean(aiResults.summary.trim() || aiResults.action_items.trim());
+  }
+
+  function safeExportNameBase(): string {
+    return (meetingTitle.trim() || "meeting-notes")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "") || "meeting-notes";
+  }
+
+  function combinedMarkdown(): string {
+    const title = meetingTitle.trim() || "Meeting Notes";
+    const generatedAt = new Date().toLocaleString();
+    const summary = aiResults.summary.trim() || "_(No summary + key points yet)_";
+    const actionItems = aiResults.action_items.trim() || "_(No action items yet)_";
+
+    return [
+      `# ${title}`,
+      `Generated: ${generatedAt}`,
+      "",
+      "## Summary + Key Points",
+      "",
+      summary,
+      "",
+      "\\newpage",
+      "",
+      "## Action Items",
+      "",
+      actionItems,
+      "",
+    ].join("\n");
+  }
+
+  function stripMarkdownForPdf(md: string): string {
+    return md
+      .replace(/```[\s\S]*?```/g, (block) => block.replace(/```/g, ""))
+      .replace(/^#{1,6}\s+/gm, "")
+      .replace(/\*\*(.+?)\*\*/g, "$1")
+      .replace(/\*(.+?)\*/g, "$1")
+      .replace(/`(.+?)`/g, "$1")
+      .replace(/\[(.*?)\]\((.*?)\)/g, "$1 ($2)")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  }
+
+  async function saveBlobFile(filename: string, blob: Blob): Promise<"picker" | "downloads"> {
+    const picker = (window as Window & {
+      showSaveFilePicker?: (opts: unknown) => Promise<{
+        createWritable: () => Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void> }>;
+      }>;
+    }).showSaveFilePicker;
+
+    if (picker) {
+      try {
+        const ext = filename.toLowerCase().endsWith(".pdf") ? "pdf" : "md";
+        const mime = ext === "pdf" ? "application/pdf" : "text/markdown";
+        const handle = await picker({
+          suggestedName: filename,
+          types: [
+            {
+              description: ext === "pdf" ? "PDF document" : "Markdown document",
+              accept: { [mime]: [`.${ext}`] },
+            },
+          ],
+        });
+        const writable = await handle.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        return "picker";
+      } catch {
+        // User cancelled or picker unavailable in current WebView policy.
+      }
+    }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    return "downloads";
+  }
+
+  async function exportMarkdown() {
+    if (!hasExportData()) {
+      setStatus("Generate AI analysis first", "error");
+      return;
+    }
+    const filename = `${safeExportNameBase()}.md`;
+    const blob = new Blob([combinedMarkdown()], { type: "text/markdown;charset=utf-8" });
+    const mode = await saveBlobFile(filename, blob);
+    setStatus(
+      mode === "picker"
+        ? `Markdown saved: ${filename}`
+        : `Markdown downloaded: ${filename} (check Downloads folder)`,
+      "success"
+    );
+  }
+
+  async function exportPdf() {
+    if (!hasExportData()) {
+      setStatus("Generate AI analysis first", "error");
+      return;
+    }
+
+    const doc = new jsPDF({ unit: "mm", format: "a4", compress: true });
+    const margin = 16;
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+    const contentW = pageW - margin * 2;
+
+    const sections = [
+      {
+        title: "Summary + Key Points",
+        content: stripMarkdownForPdf(aiResults.summary.trim() || "(No summary + key points yet)"),
+      },
+      {
+        title: "Action Items",
+        content: stripMarkdownForPdf(aiResults.action_items.trim() || "(No action items yet)"),
+      },
+    ];
+
+    const title = meetingTitle.trim() || "Meeting Notes";
+    sections.forEach((section, sectionIndex) => {
+      if (sectionIndex > 0) doc.addPage();
+
+      let y = margin;
+      if (sectionIndex === 0) {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(18);
+        doc.text(title, margin, y);
+        y += 8;
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(10);
+        doc.setTextColor(90);
+        doc.text(`Generated: ${new Date().toLocaleString()}`, margin, y);
+        doc.setTextColor(20);
+        y += 10;
+      }
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(15);
+      doc.text(section.title, margin, y);
+      y += 8;
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(11);
+      const lines = doc.splitTextToSize(section.content, contentW) as string[];
+      for (const line of lines) {
+        if (y > pageH - margin) {
+          doc.addPage();
+          y = margin;
+        }
+        doc.text(line, margin, y);
+        y += 5.8;
+      }
+    });
+
+    const pdfBlob = doc.output("blob");
+    const filename = `${safeExportNameBase()}.pdf`;
+    const mode = await saveBlobFile(filename, pdfBlob);
+    setStatus(
+      mode === "picker"
+        ? `PDF saved: ${filename}`
+        : `PDF downloaded: ${filename} (check Downloads folder)`,
+      "success"
+    );
+  }
+
+  function onExportMenuClick(type: "pdf" | "md") {
+    showExportMenu = false;
+    if (type === "pdf") {
+      void exportPdf();
+    } else {
+      void exportMarkdown();
+    }
+  }
+
   const tabs: { key: TabKey; label: string; icon: string }[] = [
-    { key: "summary", label: "Summary", icon: "◈" },
+    { key: "summary", label: "Summary + Key Points", icon: "◈" },
     { key: "action_items", label: "Action Items", icon: "✦" },
-    { key: "key_points", label: "Key Points", icon: "◆" },
   ];
 </script>
 
@@ -833,24 +1187,58 @@
             Transcript
           </span>
           {#if transcript}
-            <button
-              class="icon-btn small"
-              onclick={() => copyText(transcript)}
-              title="Copy transcript"
-              aria-label="Copy transcript"
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                <path
-                  d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"
-                />
-              </svg>
-            </button>
+            <div class="panel-actions">
+              {#if transcriptEditMode}
+                <button
+                  class="pill-btn pill-primary small"
+                  onclick={saveTranscriptEdit}
+                  disabled={isRecording}
+                >
+                  Save
+                </button>
+                <button
+                  class="pill-btn pill-ghost small"
+                  onclick={cancelTranscriptEdit}
+                  disabled={isRecording}
+                >
+                  Cancel
+                </button>
+              {:else}
+                <button
+                  class="pill-btn pill-ghost small"
+                  onclick={startTranscriptEdit}
+                  disabled={isRecording}
+                >
+                  Edit
+                </button>
+                <button
+                  class="icon-btn small"
+                  onclick={() => copyText(transcript)}
+                  title="Copy transcript"
+                  aria-label="Copy transcript"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                    <path
+                      d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"
+                    />
+                  </svg>
+                </button>
+              {/if}
+            </div>
           {/if}
         </div>
 
         <div class="transcript-body" bind:this={transcriptEl}>
           {#if transcript}
-            <p class="transcript-text">{transcript}</p>
+            {#if transcriptEditMode}
+              <textarea
+                class="inline-editor"
+                bind:value={transcriptDraft}
+                placeholder="Edit transcript as markdown..."
+              ></textarea>
+            {:else}
+              <div class="markdown-view transcript-text">{@html markdownToHtml(transcript)}</div>
+            {/if}
           {:else}
             <div class="empty-state">
               <svg width="38" height="38" viewBox="0 0 24 24" fill="currentColor" style="opacity:.2">
@@ -879,6 +1267,23 @@
           </svg>
           AI Analysis
         </span>
+        <div class="panel-actions" bind:this={exportMenuEl}>
+          <div class="export-menu-wrap">
+            <button
+              class="pill-btn pill-primary small"
+              onclick={() => (showExportMenu = !showExportMenu)}
+              disabled={!hasExportData()}
+            >
+              Export ▾
+            </button>
+            {#if showExportMenu}
+              <div class="export-menu" role="menu">
+                <button class="export-menu-item" onclick={() => onExportMenuClick("pdf")}>Export as PDF</button>
+                <button class="export-menu-item" onclick={() => onExportMenuClick("md")}>Export as Markdown</button>
+              </div>
+            {/if}
+          </div>
+        </div>
       </div>
 
       <!-- Tabs -->
@@ -905,22 +1310,54 @@
           <div class="ai-content" role="tabpanel">
             {#if aiResults[tab.key]}
               <div class="ai-result-wrapper">
-                <pre class="ai-result">{aiResults[tab.key]}</pre>
+                {#if aiEditMode[tab.key]}
+                  <textarea
+                    class="inline-editor"
+                    bind:value={aiDraft[tab.key]}
+                    placeholder="Edit analysis as markdown..."
+                  ></textarea>
+                {:else}
+                  <div class="markdown-view ai-result">{@html markdownToHtml(aiResults[tab.key])}</div>
+                {/if}
               </div>
               <div class="ai-footer">
-                <button
-                  class="pill-btn pill-ghost small"
-                  onclick={() => copyText(aiResults[tab.key])}
-                >
-                  Copy
-                </button>
-                <button
-                  class="pill-btn pill-ghost small"
-                  onclick={() => runAI(tab.key)}
-                  disabled={aiProcessing[tab.key]}
-                >
-                  Regenerate
-                </button>
+                {#if aiEditMode[tab.key]}
+                  <button
+                    class="pill-btn pill-primary small"
+                    onclick={() => saveAiEdit(tab.key)}
+                    disabled={aiProcessing[tab.key]}
+                  >
+                    Save
+                  </button>
+                  <button
+                    class="pill-btn pill-ghost small"
+                    onclick={() => cancelAiEdit(tab.key)}
+                    disabled={aiProcessing[tab.key]}
+                  >
+                    Cancel
+                  </button>
+                {:else}
+                  <button
+                    class="pill-btn pill-ghost small"
+                    onclick={() => copyText(aiResults[tab.key])}
+                  >
+                    Copy
+                  </button>
+                  <button
+                    class="pill-btn pill-ghost small"
+                    onclick={() => startAiEdit(tab.key)}
+                    disabled={aiProcessing[tab.key]}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    class="pill-btn pill-ghost small"
+                    onclick={() => runAI(tab.key)}
+                    disabled={aiProcessing[tab.key]}
+                  >
+                    Regenerate
+                  </button>
+                {/if}
               </div>
             {:else if aiProcessing[tab.key]}
               <div class="ai-loading">
@@ -1618,6 +2055,48 @@
     color: var(--text-muted);
   }
 
+  .panel-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .export-menu-wrap {
+    position: relative;
+  }
+
+  .export-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    min-width: 190px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px;
+    border-radius: 10px;
+    background: rgba(18, 18, 28, 0.95);
+    border: 1px solid var(--glass-border);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+    z-index: 40;
+  }
+
+  .export-menu-item {
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    padding: 8px 10px;
+    font-size: 12.5px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+
+  .export-menu-item:hover {
+    background: var(--glass-hover);
+  }
+
   /* ── Transcript panel ── */
   .transcript-panel {
     flex: 1;
@@ -1640,6 +2119,95 @@
     color: var(--text);
     white-space: pre-wrap;
     word-break: break-word;
+  }
+
+  .inline-editor {
+    width: 100%;
+    min-height: 220px;
+    resize: vertical;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--glass-border);
+    border-radius: 10px;
+    padding: 12px;
+    color: var(--text);
+    font-family: "JetBrains Mono", "Fira Code", monospace;
+    font-size: 13px;
+    line-height: 1.65;
+    outline: none;
+  }
+
+  .inline-editor:focus {
+    border-color: rgba(139, 124, 248, 0.6);
+    box-shadow: 0 0 0 2px rgba(139, 124, 248, 0.15);
+  }
+
+  .markdown-view {
+    color: var(--text);
+    font-size: 13.5px;
+    line-height: 1.7;
+    word-break: break-word;
+  }
+
+  :global(.markdown-view h1),
+  :global(.markdown-view h2),
+  :global(.markdown-view h3),
+  :global(.markdown-view h4),
+  :global(.markdown-view h5),
+  :global(.markdown-view h6) {
+    margin: 10px 0 8px;
+    font-weight: 700;
+    line-height: 1.35;
+  }
+
+  :global(.markdown-view h1) { font-size: 20px; }
+  :global(.markdown-view h2) { font-size: 17px; }
+  :global(.markdown-view h3) { font-size: 15px; }
+
+  :global(.markdown-view p) {
+    margin: 0 0 10px;
+  }
+
+  :global(.markdown-view ul),
+  :global(.markdown-view ol) {
+    margin: 0 0 12px 20px;
+    padding: 0;
+  }
+
+  :global(.markdown-view li) {
+    margin: 3px 0;
+  }
+
+  :global(.markdown-view code) {
+    font-family: "JetBrains Mono", "Fira Code", monospace;
+    font-size: 12px;
+    background: rgba(255, 255, 255, 0.09);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 5px;
+    padding: 1px 5px;
+  }
+
+  :global(.markdown-view pre) {
+    margin: 10px 0;
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--glass-border);
+    border-radius: 10px;
+    padding: 12px;
+    overflow-x: auto;
+  }
+
+  :global(.markdown-view pre code) {
+    background: transparent;
+    border: none;
+    padding: 0;
+  }
+
+  :global(.markdown-view a) {
+    color: #93c5fd;
+    text-decoration: none;
+  }
+
+  :global(.markdown-view a:hover) {
+    text-decoration: underline;
   }
 
   /* ── Empty state ── */
@@ -1734,7 +2302,7 @@
     font-size: 13.5px;
     line-height: 1.7;
     color: var(--text);
-    white-space: pre-wrap;
+    white-space: normal;
     word-break: break-word;
   }
 
