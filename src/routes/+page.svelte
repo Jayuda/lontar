@@ -1056,18 +1056,9 @@
   <header class="header glass">
     <div class="header-left">
       <span class="logo">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-          <path
-            d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"
-            fill="url(#lg)"
-          />
-          <circle cx="12" cy="12" r="4" fill="rgba(255,255,255,0.9)" />
-          <defs>
-            <linearGradient id="lg" x1="2" y1="2" x2="22" y2="22">
-              <stop offset="0%" stop-color="#a78bfa" />
-              <stop offset="100%" stop-color="#60a5fa" />
-            </linearGradient>
-          </defs>
+        <svg class="logo-mark" width="34" height="34" viewBox="0 0 100 100" fill="none" aria-hidden="true">
+          <rect x="15" y="8" width="30" height="84" rx="15" stroke="#127fc6" stroke-width="12" />
+          <rect x="15" y="68" width="78" height="24" rx="12" stroke="#1ab5df" stroke-width="12" />
         </svg>
         Lontar
       </span>
@@ -1662,9 +1653,11 @@
     --glass-border: rgba(255, 255, 255, 0.1);
     --glass-hover: rgba(255, 255, 255, 0.09);
     --text: #e2e2f0;
-    --text-muted: #8484a8;
-    --accent: #8b7cf8;
-    --accent2: #60a5fa;
+    --text-muted: #89a6bf;
+    --accent: #127fc6;
+    --accent2: #1ab5df;
+    --accent-rgb: 18, 127, 198;
+    --accent2-rgb: 26, 181, 223;
     --recording: #f87171;
     --radius: 16px;
     --radius-sm: 10px;
@@ -1685,9 +1678,9 @@
     inset: 0;
     z-index: 0;
     background:
-      radial-gradient(ellipse 80% 60% at 10% 10%, rgba(80, 60, 180, 0.12) 0%, transparent 60%),
-      radial-gradient(ellipse 70% 50% at 90% 90%, rgba(40, 80, 200, 0.10) 0%, transparent 55%),
-      radial-gradient(ellipse 60% 80% at 50% 50%, rgba(10, 5, 30, 0.95) 0%, #08080f 100%);
+      radial-gradient(ellipse 82% 62% at 8% 8%, rgba(18, 127, 198, 0.2) 0%, transparent 62%),
+      radial-gradient(ellipse 70% 52% at 92% 92%, rgba(26, 181, 223, 0.16) 0%, transparent 56%),
+      radial-gradient(ellipse 68% 86% at 50% 52%, rgba(5, 19, 35, 0.96) 0%, #060d18 100%);
     pointer-events: none;
   }
 
@@ -1733,13 +1726,13 @@
   .logo {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
     font-size: 15px;
     font-weight: 700;
     color: var(--text);
     letter-spacing: -0.3px;
     white-space: nowrap;
-    background: linear-gradient(135deg, #a78bfa, #60a5fa);
+    background: linear-gradient(135deg, #8fd6ef, #1ab5df);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
@@ -1747,6 +1740,10 @@
 
   .logo svg {
     flex-shrink: 0;
+  }
+
+  .logo-mark {
+    filter: drop-shadow(0 4px 12px rgba(18, 127, 198, 0.25));
   }
 
   .title-input {
@@ -1804,9 +1801,9 @@
   }
 
   .status-processing {
-    background: rgba(139, 124, 248, 0.12);
-    border-color: rgba(139, 124, 248, 0.25);
-    color: #c4b5fd;
+    background: rgba(var(--accent2-rgb), 0.14);
+    border-color: rgba(var(--accent2-rgb), 0.35);
+    color: #8fd6ef;
   }
 
   /* ── Icon button ── */
@@ -1884,12 +1881,12 @@
     color: white;
     transition: transform 0.15s, box-shadow 0.2s;
     background: linear-gradient(135deg, var(--accent), var(--accent2));
-    box-shadow: 0 0 0 0 rgba(139, 124, 248, 0);
+    box-shadow: 0 0 0 0 rgba(var(--accent-rgb), 0);
   }
 
   .mic-btn:hover {
     transform: scale(1.05);
-    box-shadow: 0 0 20px rgba(139, 124, 248, 0.4);
+    box-shadow: 0 0 20px rgba(var(--accent-rgb), 0.45);
   }
 
   .mic-btn.recording {
@@ -1992,11 +1989,11 @@
   .pill-primary {
     background: linear-gradient(135deg, var(--accent), var(--accent2));
     color: white;
-    box-shadow: 0 2px 12px rgba(139, 124, 248, 0.3);
+    box-shadow: 0 2px 12px rgba(var(--accent-rgb), 0.3);
   }
 
   .pill-primary:not(:disabled):hover {
-    box-shadow: 0 4px 20px rgba(139, 124, 248, 0.5);
+    box-shadow: 0 4px 20px rgba(var(--accent-rgb), 0.5);
     transform: translateY(-1px);
   }
 
@@ -2031,7 +2028,7 @@
   }
 
   .model-size-actual {
-    color: #6ee7b7;
+    color: #9de6ff;
     font-weight: 600;
   }
 
@@ -2137,8 +2134,8 @@
   }
 
   .inline-editor:focus {
-    border-color: rgba(139, 124, 248, 0.6);
-    box-shadow: 0 0 0 2px rgba(139, 124, 248, 0.15);
+    border-color: rgba(var(--accent-rgb), 0.65);
+    box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.18);
   }
 
   .markdown-view {
@@ -2271,9 +2268,9 @@
   }
 
   .tab-btn.active {
-    background: rgba(139, 124, 248, 0.18);
-    color: #c4b5fd;
-    border: 1px solid rgba(139, 124, 248, 0.3);
+    background: rgba(var(--accent-rgb), 0.2);
+    color: #9de6ff;
+    border: 1px solid rgba(var(--accent2-rgb), 0.4);
   }
 
   .tab-icon {
@@ -2615,13 +2612,13 @@
   }
 
   .whisper-icon {
-    background: linear-gradient(135deg, rgba(139, 124, 248, 0.3), rgba(100, 90, 220, 0.15));
-    color: #c4b5fd;
+    background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.34), rgba(var(--accent2-rgb), 0.2));
+    color: #93e0f8;
   }
 
   .llama-icon {
-    background: linear-gradient(135deg, rgba(52, 211, 153, 0.3), rgba(16, 185, 129, 0.15));
-    color: #6ee7b7;
+    background: linear-gradient(135deg, rgba(var(--accent2-rgb), 0.32), rgba(13, 93, 152, 0.18));
+    color: #a7ecff;
   }
 
   .install-card-info {
@@ -2649,7 +2646,7 @@
 
   .install-path {
     font-size: 10.5px;
-    color: #6ee7b7;
+    color: #9adff2;
     margin-top: 3px;
     word-break: break-all;
     opacity: 0.85;
@@ -2679,7 +2676,7 @@
 
   .install-progress-fill {
     height: 100%;
-    background: linear-gradient(90deg, var(--accent), #a78bfa);
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
     border-radius: 3px;
     transition: width 0.3s ease;
   }
@@ -2693,11 +2690,11 @@
   .install-done-badge {
     font-size: 12px;
     font-weight: 600;
-    color: #6ee7b7;
+    color: #9de6ff;
     padding: 3px 10px;
-    background: rgba(52, 211, 153, 0.12);
+    background: rgba(var(--accent2-rgb), 0.16);
     border-radius: 99px;
-    border: 1px solid rgba(52, 211, 153, 0.25);
+    border: 1px solid rgba(var(--accent2-rgb), 0.3);
   }
 
   .platform-note {
@@ -2756,15 +2753,15 @@
   }
 
   .badge-whisper {
-    background: rgba(139, 124, 248, 0.18);
-    color: #c4b5fd;
-    border: 1px solid rgba(139, 124, 248, 0.3);
+    background: rgba(var(--accent-rgb), 0.2);
+    color: #9de6ff;
+    border: 1px solid rgba(var(--accent-rgb), 0.35);
   }
 
   .badge-llm {
-    background: rgba(52, 211, 153, 0.15);
-    color: #6ee7b7;
-    border: 1px solid rgba(52, 211, 153, 0.25);
+    background: rgba(var(--accent2-rgb), 0.18);
+    color: #9de6ff;
+    border: 1px solid rgba(var(--accent2-rgb), 0.3);
   }
 
   .model-info {
