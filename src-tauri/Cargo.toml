@@ -1,0 +1,26 @@
+[package]
+name = "lontar"
+version = "0.1.0"
+description = "Meeting notes app with AI transcription and summarization"
+authors = ["you"]
+edition = "2021"
+
+[lib]
+name = "lontar_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+reqwest = { version = "0.12", features = ["blocking", "rustls-tls", "json"], default-features = false }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+tar = "0.4"
+flate2 = "1"
+xz2 = "0.1"
+

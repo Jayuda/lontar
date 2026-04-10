@@ -1,0 +1,8 @@
+{
+  "svelte.enable-ts-plugin": true,
+  "chat.tools.terminal.autoApprove": {
+    "llama-cli": true,
+    "/opt/homebrew/bin/llama-cli": true,
+    "/opt/homebrew/bin/llama-simple": true
+  }
+}
